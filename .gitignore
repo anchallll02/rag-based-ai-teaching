@@ -52,3 +52,4 @@ response.txt
 prompt.txt
 jsons/
 *.joblib
+.env
