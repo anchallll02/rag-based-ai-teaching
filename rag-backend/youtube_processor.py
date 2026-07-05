@@ -1,15 +1,11 @@
 import yt_dlp
 import os
 from groq import Groq
-from sentence_transformers import SentenceTransformer
-import pandas as pd
-import joblib
 from dotenv import load_dotenv
 
 load_dotenv()
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
 
 def download_audio(youtube_url: str, output_path: str = "temp_audio") -> tuple:
     ydl_opts = {
@@ -34,47 +30,67 @@ def transcribe_audio(audio_path: str) -> list:
             file=f,
             response_format="verbose_json"
         )
-    
+
     chunks = []
     for seg in transcript.segments:
-        if len(seg.text.strip()) > 10:
+        # Dict ya object dono handle karo
+        if isinstance(seg, dict):
+            text = seg.get("text", "")
+            start = seg.get("start", 0)
+            end = seg.get("end", 0)
+        else:
+            text = seg.text
+            start = seg.start
+            end = seg.end
+
+        if len(text.strip()) > 10:
             chunks.append({
-                "text": seg.text.strip(),
-                "start": seg.start,
-                "end": seg.end
+                "text": text.strip(),
+                "start": start,
+                "end": end
             })
     return chunks
 
-def process_youtube_url(youtube_url: str, course_id: str):
+def process_youtube_url(youtube_url: str, course_id: str, index, embedder):
     print(f"Downloading: {youtube_url}")
     audio_path, title, number = download_audio(youtube_url)
 
     print(f"Transcribing: {title}")
     chunks = transcribe_audio(audio_path)
 
-    # Embeddings banao
+    if not chunks:
+        if os.path.exists(audio_path):
+            os.remove(audio_path)
+        raise Exception("No chunks extracted from audio!")
+
     texts = [c["text"] for c in chunks]
     embeddings = embedder.encode(texts)
 
+    vectors = []
     for i, chunk in enumerate(chunks):
-        chunk["title"] = title
-        chunk["number"] = str(number)
-        chunk["course_id"] = course_id
-        chunk["embedding"] = embeddings[i]
+        vectors.append({
+            "id": f"{course_id}_{title}_{i}".replace(" ", "_")[:512],
+            "values": embeddings[i].tolist(),
+            "metadata": {
+                "title": title,
+                "number": str(number),
+                "start": float(chunk["start"]),
+                "end": float(chunk["end"]),
+                "text": chunk["text"],
+                "course_id": course_id
+            }
+        })
 
-    # Existing joblib mein add karo
-    new_df = pd.DataFrame(chunks)
-    try:
-        existing_df = joblib.load("embeddings.joblib")
-        combined_df = pd.concat([existing_df, new_df], ignore_index=True)
-    except:
-        combined_df = new_df
-
-    joblib.dump(combined_df, "embeddings.joblib")
+    # Batch mein upload karo
+    batch_size = 100
+    for i in range(0, len(vectors), batch_size):
+        batch = vectors[i:i + batch_size]
+        index.upsert(vectors=batch)
+        print(f"Uploaded {min(i + batch_size, len(vectors))}/{len(vectors)} chunks...")
 
     # Cleanup
     if os.path.exists(audio_path):
         os.remove(audio_path)
-    
-    print(f"Done! {title} added — {len(chunks)} chunks.")
+
+    print(f"Done! {title} — {len(chunks)} chunks uploaded to Pinecone!")
     return {"title": title, "chunks": len(chunks)}
