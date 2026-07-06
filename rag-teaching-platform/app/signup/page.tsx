@@ -1,32 +1,64 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 
 export default function Signup() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const role = searchParams.get("role") || "student";
-  
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedRole, setSelectedRole] = useState(role);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSignup = () => {
-    console.log("Signup:", name, email, password, selectedRole);
+  const handleSignup = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("http://localhost:8000/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          email,
+          password,
+          role: selectedRole
+        })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.detail || "Signup failed!");
+        return;
+      }
+
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
+
+      if (data.user.role === "teacher") {
+        router.push("/dashboard");
+      } else {
+        router.push("/chat");
+      }
+    } catch (e) {
+      setError("Server se connect nahi ho pa raha!");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
       <div className="bg-gray-900 p-10 rounded-2xl border border-gray-800 w-full max-w-md">
-        
-        {/* Logo */}
         <h1 className="text-3xl font-bold text-blue-400 text-center mb-2">
           CourseAI
         </h1>
-        <p className="text-gray-400 text-center mb-8">
-          Create your account
-        </p>
+        <p className="text-gray-400 text-center mb-8">Create your account</p>
 
         {/* Role Toggle */}
         <div className="flex gap-2 mb-6 bg-gray-800 p-1 rounded-lg">
@@ -52,7 +84,6 @@ export default function Signup() {
           </button>
         </div>
 
-        {/* Form */}
         <div className="flex flex-col gap-4">
           <div>
             <label className="text-gray-400 text-sm mb-1 block">Name</label>
@@ -85,15 +116,23 @@ export default function Signup() {
             />
           </div>
 
+          {error && (
+            <p className="text-red-400 text-sm">{error}</p>
+          )}
+
           <button
             onClick={handleSignup}
-            className="w-full py-3 bg-blue-600 rounded-lg font-semibold hover:bg-blue-700 mt-2"
+            disabled={loading}
+            className={`w-full py-3 rounded-lg font-semibold mt-2 ${
+              loading
+                ? "bg-gray-700 text-gray-400"
+                : "bg-blue-600 hover:bg-blue-700"
+            }`}
           >
-            Create Account
+            {loading ? "Creating account..." : "Create Account"}
           </button>
         </div>
 
-        {/* Links */}
         <p className="text-center text-gray-500 mt-6">
           Already have an account?{" "}
           <Link href="/login" className="text-blue-400 hover:underline">

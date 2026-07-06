@@ -7,6 +7,7 @@ from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
 import os
 from youtube_processor import process_youtube_url
+from auth import router as auth_router
 
 load_dotenv()
 
@@ -19,6 +20,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Auth router add karo
+app.include_router(auth_router, prefix="/auth")
+
+# Initialize
 groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
